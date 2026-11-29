@@ -1,0 +1,81 @@
+from django.db.models import Prefetch, Q
+from django.http import Http404
+from rest_framework import mixins, viewsets
+from rest_framework.exceptions import ValidationError
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import Location, Movement, Pallet, PalletStatus, Shuttle
+from .serializers import (
+    LocationSerializer,
+    PalletDetailSerializer,
+    PalletSerializer,
+    ShuttleSerializer,
+)
+
+
+class LocationViewSet(viewsets.ReadOnlyModelViewSet):
+    """The map. Not paginated: there are always 25 locations, and the UI polls this."""
+
+    queryset = Location.objects.with_current_pallet()
+    serializer_class = LocationSerializer
+    pagination_class = None
+    lookup_field = "code"
+    lookup_value_regex = "[A-Ea-e][1-5]"
+
+    def get_object(self):
+        self.kwargs["code"] = self.kwargs["code"].upper()
+        return super().get_object()
+
+
+class PalletViewSet(
+    mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet
+):
+    """`?status=stored|unloaded` and `?search=` (pallet number, barcode, product)."""
+
+    lookup_value_regex = r"\d+"
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return PalletDetailSerializer
+        return PalletSerializer
+
+    def get_queryset(self):
+        queryset = Pallet.objects.select_related("location", "loaded_by", "unloaded_by")
+        if self.action == "retrieve":
+            return queryset.prefetch_related(
+                Prefetch(
+                    "movements",
+                    queryset=Movement.objects.select_related(
+                        "location", "performed_by"
+                    ).order_by("created_at", "id"),
+                )
+            )
+        if self.action != "list":
+            return queryset
+
+        params = self.request.query_params
+        status = params.get("status", "").strip()
+        if status:
+            if status not in PalletStatus.values:
+                raise ValidationError(
+                    {"status": [f"Must be one of: {', '.join(PalletStatus.values)}."]}
+                )
+            queryset = queryset.filter(status=status)
+
+        search = params.get("search", "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(pallet_number__icontains=search)
+                | Q(barcode__icontains=search)
+                | Q(product_name__icontains=search)
+            )
+        return queryset
+
+
+class ShuttleView(APIView):
+    def get(self, request):
+        shuttle = Shuttle.objects.order_by("id").first()
+        if shuttle is None:
+            raise Http404
+        return Response(ShuttleSerializer(shuttle).data)

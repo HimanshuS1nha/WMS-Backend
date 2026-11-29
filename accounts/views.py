@@ -1,12 +1,25 @@
 from django.contrib.auth.models import update_last_login
-from rest_framework import status
+from django.db import transaction
+from rest_framework import mixins, status, viewsets
+from rest_framework.authtoken.models import Token
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from .authentication import issue_token, token_expires_at
-from .serializers import LoginSerializer, UserSerializer
+from .models import User
+from .permissions import IsAdminRole
+from .serializers import (
+    AdminUserSerializer,
+    LoginSerializer,
+    SetPasswordSerializer,
+    UserCreateSerializer,
+    UserSerializer,
+    UserUpdateSerializer,
+)
 
 
 class LoginView(APIView):
@@ -40,3 +53,69 @@ class LogoutView(APIView):
 class MeView(APIView):
     def get(self, request):
         return Response(UserSerializer(request.user).data)
+
+
+def end_sessions(user):
+    Token.objects.filter(user=user).delete()
+
+
+class UserViewSet(
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
+    """User administration. PATCH only, no PUT and no DELETE: removing access
+    deactivates a user so their history keeps its author."""
+
+    queryset = User.objects.order_by("username")
+    lookup_value_regex = r"\d+"
+    permission_classes = (IsAdminRole,)
+    http_method_names = ("get", "post", "patch", "head", "options")
+
+    def get_serializer_class(self):
+        if self.action == "create":
+            return UserCreateSerializer
+        if self.action == "partial_update":
+            return UserUpdateSerializer
+        if self.action == "set_password":
+            return SetPasswordSerializer
+        return AdminUserSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(AdminUserSerializer(user).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path="set-password")
+    def set_password(self, request, pk=None):
+        user = self.get_object()
+        serializer = SetPasswordSerializer(data=request.data, context={"user": user})
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            user.set_password(serializer.validated_data["password"])
+            user.save(update_fields=["password"])
+            end_sessions(user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=["post"])
+    def deactivate(self, request, pk=None):
+        user = self.get_object()
+        if user.pk == request.user.pk:
+            raise ValidationError(
+                "You can't deactivate your own account.", code="self_deactivation"
+            )
+        with transaction.atomic():
+            user.is_active = False
+            user.save(update_fields=["is_active"])
+            end_sessions(user)
+        return Response(AdminUserSerializer(user).data)
+
+    @action(detail=True, methods=["post"])
+    def reactivate(self, request, pk=None):
+        user = self.get_object()
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+        return Response(AdminUserSerializer(user).data)

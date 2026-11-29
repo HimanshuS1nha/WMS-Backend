@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from accounts.permissions import CanOperateStock, CanViewDashboard
 
 from . import services
+from .dashboard import build_dashboard
 from .models import Location, Movement, MovementKind, Pallet, PalletStatus, Shuttle
 from .serializers import (
     LoadSerializer,
@@ -130,3 +131,10 @@ class ShuttleView(APIView):
         if shuttle is None:
             raise Http404
         return Response(ShuttleSerializer(shuttle).data)
+
+
+class DashboardView(APIView):
+    permission_classes = (CanViewDashboard,)
+
+    def get(self, request):
+        return Response(build_dashboard())

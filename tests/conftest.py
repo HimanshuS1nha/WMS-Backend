@@ -29,3 +29,41 @@ def make_user(db):
         )
 
     return make
+
+
+@pytest.fixture
+def tech_user(make_user):
+    return make_user("tech1", role=Role.TECHNICIAN)
+
+
+@pytest.fixture
+def auditor_user(make_user):
+    return make_user("auditor1", role=Role.AUDITOR)
+
+
+@pytest.fixture
+def admin_user(make_user):
+    return make_user("admin1", role=Role.ADMIN)
+
+
+@pytest.fixture
+def client_as(db):
+    """client_as(user) returns a fresh APIClient authenticated as that user."""
+    from rest_framework.authtoken.models import Token
+
+    def make(user):
+        client = APIClient()
+        token, _ = Token.objects.get_or_create(user=user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        return client
+
+    return make
+
+
+@pytest.fixture
+def role_users(tech_user, auditor_user, admin_user):
+    return {
+        Role.TECHNICIAN: tech_user,
+        Role.AUDITOR: auditor_user,
+        Role.ADMIN: admin_user,
+    }

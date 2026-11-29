@@ -1,14 +1,32 @@
 """One error shape for every API error: {"detail": str, "code": str, "fields": dict}.
 
 `fields` maps field names to lists of messages and is empty for non-field errors.
-Unhandled exceptions are left to Django (500), as with DRF's default handler.
+Unhandled exceptions inside DRF views are logged with their traceback and returned as
+a JSON 500. `handler404` and `handler500` (wired in `config/urls.py`) cover errors
+outside DRF views, such as unknown URLs and middleware failures, when DEBUG is off.
 """
 
+import logging
+
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
-from django.http import Http404
-from rest_framework import exceptions
+from django.http import Http404, JsonResponse
+from rest_framework import exceptions, status
+from rest_framework.response import Response
 from rest_framework.settings import api_settings
-from rest_framework.views import exception_handler
+from rest_framework.views import exception_handler, set_rollback
+
+logger = logging.getLogger(__name__)
+
+SERVER_ERROR = {"detail": "Server error.", "code": "server_error", "fields": {}}
+NOT_FOUND = {"detail": "Not found.", "code": "not_found", "fields": {}}
+
+
+def handler404(request, exception=None):
+    return JsonResponse(NOT_FOUND, status=404)
+
+
+def handler500(request):
+    return JsonResponse(SERVER_ERROR, status=500)
 
 
 def _messages(detail):
@@ -49,7 +67,15 @@ def api_exception_handler(exc, context):
 
     response = exception_handler(exc, context)
     if response is None:
-        return None
+        request = context.get("request")
+        logger.error(
+            "Unhandled exception in %s %s",
+            getattr(request, "method", "?"),
+            getattr(request, "path", "?"),
+            exc_info=(type(exc), exc, exc.__traceback__),
+        )
+        set_rollback()
+        return Response(SERVER_ERROR, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     detail = exc.detail
     fields = {}

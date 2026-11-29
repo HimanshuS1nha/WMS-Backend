@@ -202,6 +202,16 @@ REST_FRAMEWORK = {
 }
 
 
+# Logging: everything at INFO and above goes to stderr, which runserver and Render show.
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": "INFO"},
+}
+
+
 # Hosted (DEBUG=0) runs sit behind Render's HTTPS proxy.
 
 if not DEBUG:

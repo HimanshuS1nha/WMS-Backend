@@ -129,6 +129,9 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": SQLITE_PATH,
+            # Atomic blocks take the write lock up front, so concurrent loads queue
+            # instead of failing with "database is locked" on lock upgrade.
+            "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
         }
     }
 

@@ -1,12 +1,17 @@
 from django.db.models import Prefetch, Q
 from django.http import Http404
-from rest_framework import mixins, viewsets
+from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.permissions import CanOperateStock
+
+from . import services
 from .models import Location, Movement, Pallet, PalletStatus, Shuttle
 from .serializers import (
+    LoadSerializer,
     LocationSerializer,
     PalletDetailSerializer,
     PalletSerializer,
@@ -71,6 +76,16 @@ class PalletViewSet(
                 | Q(product_name__icontains=search)
             )
         return queryset
+
+    @action(detail=False, methods=["post"], permission_classes=[CanOperateStock])
+    def load(self, request):
+        serializer = LoadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        pallet = services.load_pallet(user=request.user, **serializer.validated_data)
+        location = Location.objects.with_current_pallet().get(pk=pallet.location_id)
+        return Response(
+            LocationSerializer(location).data, status=status.HTTP_201_CREATED
+        )
 
 
 class ShuttleView(APIView):

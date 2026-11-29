@@ -1,6 +1,11 @@
+import re
+
 from rest_framework import serializers
 
 from .models import LocationKind, Movement, Pallet, Shuttle
+
+PALLET_NUMBER_RE = re.compile(r"[A-Z0-9-]{3,32}")
+BARCODE_RE = re.compile(r"[0-9A-Za-z-]{4,64}")
 
 
 class PalletSummarySerializer(serializers.ModelSerializer):
@@ -91,3 +96,27 @@ class ShuttleSerializer(serializers.ModelSerializer):
             "last_operation_at",
             "updated_at",
         )
+
+
+class LoadSerializer(serializers.Serializer):
+    pallet_number = serializers.CharField(max_length=64)
+    barcode = serializers.CharField(max_length=128)
+    product_name = serializers.CharField(max_length=120)
+    quantity = serializers.IntegerField(min_value=1, max_value=100000)
+    destination = serializers.CharField(max_length=8)
+
+    def validate_pallet_number(self, value):
+        value = value.upper()
+        if not PALLET_NUMBER_RE.fullmatch(value):
+            raise serializers.ValidationError(
+                "Use 3 to 32 capital letters, digits or hyphens.",
+                code="invalid_format",
+            )
+        return value
+
+    def validate_barcode(self, value):
+        if not BARCODE_RE.fullmatch(value):
+            raise serializers.ValidationError(
+                "Use 4 to 64 letters, digits or hyphens.", code="invalid_format"
+            )
+        return value

@@ -1,0 +1,6 @@
+# Generated migrations are not hand-edited, so they are not linted.
+extend-exclude = ["*/migrations/*"]
+
+[lint]
+# Django's Meta options and DRF class attributes are mutable lists by convention.
+ignore = ["RUF012"]

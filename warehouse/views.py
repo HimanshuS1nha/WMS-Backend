@@ -16,6 +16,7 @@ from .serializers import (
     PalletDetailSerializer,
     PalletSerializer,
     ShuttleSerializer,
+    UnloadSerializer,
 )
 
 
@@ -31,6 +32,20 @@ class LocationViewSet(viewsets.ReadOnlyModelViewSet):
     def get_object(self):
         self.kwargs["code"] = self.kwargs["code"].upper()
         return super().get_object()
+
+    @action(detail=True, methods=["post"], permission_classes=[CanOperateStock])
+    def unload(self, request, code=None):
+        serializer = UnloadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        pallet = services.unload_pallet(
+            user=request.user,
+            code=code,
+            pallet_id=serializer.validated_data["pallet_id"],
+        )
+        pallet = Pallet.objects.select_related(
+            "location", "loaded_by", "unloaded_by"
+        ).get(pk=pallet.pk)
+        return Response(PalletSerializer(pallet).data)
 
 
 class PalletViewSet(

@@ -120,3 +120,7 @@ class LoadSerializer(serializers.Serializer):
                 "Use 4 to 64 letters, digits or hyphens.", code="invalid_format"
             )
         return value
+
+
+class UnloadSerializer(serializers.Serializer):
+    pallet_id = serializers.IntegerField(min_value=1)

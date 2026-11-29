@@ -6,6 +6,13 @@ from accounts.models import Role, User
 
 PASSWORD = "correct-horse-battery"
 
+# EVAL_* values used by the seed and reset tests: role -> (username, password).
+DEMO = {
+    "ADMIN": ("demo_admin", "Admin-Demo-Pass-01"),
+    "AUDITOR": ("demo_auditor", "Auditor-Demo-Pass-01"),
+    "TECHNICIAN": ("demo_tech", "Tech-Demo-Pass-01"),
+}
+
 
 @pytest.fixture(autouse=True)
 def _test_settings(settings):
@@ -67,3 +74,10 @@ def role_users(tech_user, auditor_user, admin_user):
         Role.AUDITOR: auditor_user,
         Role.ADMIN: admin_user,
     }
+
+
+@pytest.fixture
+def eval_env(monkeypatch):
+    for role, (username, password) in DEMO.items():
+        monkeypatch.setenv(f"EVAL_{role}_USERNAME", username)
+        monkeypatch.setenv(f"EVAL_{role}_PASSWORD", password)

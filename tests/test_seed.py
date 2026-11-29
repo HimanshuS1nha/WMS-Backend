@@ -12,20 +12,9 @@ from warehouse.dashboard import build_dashboard
 from warehouse.models import Movement, Pallet, Shuttle
 from warehouse.seed import FINAL_OCCUPIED, plan_history
 
+from .conftest import DEMO
+
 pytestmark = pytest.mark.django_db
-
-DEMO = {
-    "ADMIN": ("demo_admin", "Admin-Demo-Pass-01"),
-    "AUDITOR": ("demo_auditor", "Auditor-Demo-Pass-01"),
-    "TECHNICIAN": ("demo_tech", "Tech-Demo-Pass-01"),
-}
-
-
-@pytest.fixture
-def eval_env(monkeypatch):
-    for role, (username, password) in DEMO.items():
-        monkeypatch.setenv(f"EVAL_{role}_USERNAME", username)
-        monkeypatch.setenv(f"EVAL_{role}_PASSWORD", password)
 
 
 def seed():

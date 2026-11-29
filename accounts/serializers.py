@@ -85,14 +85,6 @@ class UserUpdateSerializer(AdminUserSerializer):
     class Meta(AdminUserSerializer.Meta):
         read_only_fields = AdminUserSerializer.Meta.read_only_fields + ("username",)
 
-    def validate_role(self, value):
-        request = self.context["request"]
-        if self.instance.pk == request.user.pk and value != self.instance.role:
-            raise serializers.ValidationError(
-                "You can't change your own role.", code="self_role_change"
-            )
-        return value
-
 
 class SetPasswordSerializer(serializers.Serializer):
     password = serializers.CharField(trim_whitespace=False)

@@ -255,21 +255,6 @@ def test_patch_cannot_grant_admin(admin_client, target):
     assert target.role == "technician"
 
 
-def test_admin_cannot_change_own_role(admin_client, admin):
-    response = admin_client.patch(user_url(admin), {"role": "auditor"}, format="json")
-    assert response.status_code == 400
-    assert response.json()["fields"]["role"] == ["You can't change your own role."]
-    admin.refresh_from_db()
-    assert admin.role == "admin"
-
-
-def test_admin_can_change_own_name(admin_client, admin):
-    response = admin_client.patch(user_url(admin), {"first_name": "B"}, format="json")
-    assert response.status_code == 200
-    admin.refresh_from_db()
-    assert admin.first_name == "B"
-
-
 # Set password
 
 
@@ -334,15 +319,6 @@ def test_deactivated_user_cannot_log_in(admin_client, other_client, target):
     assert response.status_code == 400
 
 
-def test_admin_cannot_deactivate_self(admin_client, admin):
-    response = admin_client.post(user_url(admin, "deactivate/"))
-    assert response.status_code == 400
-    assert response.json()["code"] == "self_deactivation"
-    admin.refresh_from_db()
-    assert admin.is_active
-    assert admin_client.get("/api/auth/me/").status_code == 200
-
-
 def test_reactivate_restores_login(admin_client, other_client, target):
     admin_client.post(user_url(target, "deactivate/"))
 
@@ -356,3 +332,44 @@ def test_reactivate_restores_login(admin_client, other_client, target):
         format="json",
     )
     assert login.status_code == 200
+
+
+# Admin accounts are read-only through the API
+
+
+ADMIN_WRITES = [
+    ("patch", "", {"first_name": "Changed"}),
+    ("patch", "", {"role": "auditor"}),
+    ("post", "set-password/", {"password": NEW_PASSWORD}),
+    ("post", "deactivate/", None),
+    ("post", "reactivate/", None),
+]
+
+
+@pytest.mark.parametrize("whose", ["own", "other"])
+@pytest.mark.parametrize(("method", "suffix", "data"), ADMIN_WRITES)
+def test_admin_accounts_cannot_be_changed(
+    admin_client, admin, make_user, whose, method, suffix, data
+):
+    victim = admin if whose == "own" else make_user("boss2", role=Role.ADMIN)
+    token = Token.objects.get_or_create(user=victim)[0]
+
+    response = getattr(admin_client, method)(
+        user_url(victim, suffix), data, format="json"
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "admin_account"
+    victim.refresh_from_db()
+    assert victim.role == "admin"
+    assert victim.first_name == ""
+    assert victim.is_active
+    assert victim.check_password(PASSWORD)
+    assert Token.objects.filter(pk=token.pk).exists()
+
+
+def test_admin_accounts_are_still_readable(admin_client, make_user):
+    other = make_user("boss2", role=Role.ADMIN)
+    response = admin_client.get(user_url(other))
+    assert response.status_code == 200
+    assert response.json()["role"] == "admin"

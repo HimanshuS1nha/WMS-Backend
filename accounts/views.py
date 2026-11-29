@@ -3,14 +3,14 @@ from django.db import transaction
 from rest_framework import mixins, status, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from .authentication import issue_token, token_expires_at
-from .models import User
+from .models import Role, User
 from .permissions import IsAdminRole
 from .serializers import (
     AdminUserSerializer,
@@ -67,7 +67,17 @@ class UserViewSet(
     viewsets.GenericViewSet,
 ):
     """User administration. PATCH only, no PUT and no DELETE: removing access
-    deactivates a user so their history keeps its author."""
+    deactivates a user so their history keeps its author.
+
+    The API manages auditor and technician accounts only. Admin accounts, the
+    caller's own included, can be listed but not changed here; they come from
+    seed_demo, createsuperuser or Django admin. That also stops an admin locking
+    themselves out or taking over another admin's account.
+    """
+
+    write_actions = frozenset(
+        {"partial_update", "set_password", "deactivate", "reactivate"}
+    )
 
     queryset = User.objects.order_by("username")
     lookup_value_regex = r"\d+"
@@ -82,6 +92,15 @@ class UserViewSet(
         if self.action == "set_password":
             return SetPasswordSerializer
         return AdminUserSerializer
+
+    def get_object(self):
+        user = super().get_object()
+        if self.action in self.write_actions and user.role == Role.ADMIN:
+            raise PermissionDenied(
+                "Admin accounts can't be changed through the API.",
+                code="admin_account",
+            )
+        return user
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -103,10 +122,6 @@ class UserViewSet(
     @action(detail=True, methods=["post"])
     def deactivate(self, request, pk=None):
         user = self.get_object()
-        if user.pk == request.user.pk:
-            raise ValidationError(
-                "You can't deactivate your own account.", code="self_deactivation"
-            )
         with transaction.atomic():
             user.is_active = False
             user.save(update_fields=["is_active"])

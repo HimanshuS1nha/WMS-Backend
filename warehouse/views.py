@@ -6,13 +6,14 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import CanOperateStock
+from accounts.permissions import CanOperateStock, CanViewDashboard
 
 from . import services
-from .models import Location, Movement, Pallet, PalletStatus, Shuttle
+from .models import Location, Movement, MovementKind, Pallet, PalletStatus, Shuttle
 from .serializers import (
     LoadSerializer,
     LocationSerializer,
+    MovementSerializer,
     PalletDetailSerializer,
     PalletSerializer,
     ShuttleSerializer,
@@ -101,6 +102,26 @@ class PalletViewSet(
         return Response(
             LocationSerializer(location).data, status=status.HTTP_201_CREATED
         )
+
+
+class MovementViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """Load and unload log, newest first. `?kind=load|unload` narrows it."""
+
+    serializer_class = MovementSerializer
+    permission_classes = (CanViewDashboard,)
+
+    def get_queryset(self):
+        queryset = Movement.objects.select_related(
+            "pallet", "location", "performed_by"
+        ).order_by("-created_at", "-id")
+        kind = self.request.query_params.get("kind", "").strip()
+        if kind:
+            if kind not in MovementKind.values:
+                raise ValidationError(
+                    {"kind": [f"Must be one of: {', '.join(MovementKind.values)}."]}
+                )
+            queryset = queryset.filter(kind=kind)
+        return queryset
 
 
 class ShuttleView(APIView):

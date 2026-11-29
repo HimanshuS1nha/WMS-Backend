@@ -79,6 +79,24 @@ class PalletMovementSerializer(serializers.ModelSerializer):
         fields = ("id", "kind", "location", "performed_by", "created_at")
 
 
+class MovementSerializer(PalletMovementSerializer):
+    """A log entry with enough of the pallet to read on its own."""
+
+    pallet = serializers.SerializerMethodField()
+
+    class Meta(PalletMovementSerializer.Meta):
+        fields = PalletMovementSerializer.Meta.fields + ("pallet",)
+
+    def get_pallet(self, movement):
+        pallet = movement.pallet
+        return {
+            "id": pallet.pk,
+            "pallet_number": pallet.pallet_number,
+            "product_name": pallet.product_name,
+            "quantity": pallet.quantity,
+        }
+
+
 class PalletDetailSerializer(PalletSerializer):
     movements = PalletMovementSerializer(many=True, read_only=True)
 
